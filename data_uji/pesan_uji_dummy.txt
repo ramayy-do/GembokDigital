@@ -1,0 +1,7 @@
+DOKUMEN UJI COBA - GEMBOKDIGITAL (DATA DUMMY)
+=============================================
+Isi berkas ini murni contoh fiktif untuk demonstrasi Tugas 5 Kriptografi.
+Nama Proyek  : GembokDigital (AES-256-GCM + PBKDF2-HMAC-SHA256)
+Kode Uji     : UJI-DUMMY-2026-001
+Catatan      : Setelah berkas ini dikunci menjadi .enc, isi teks ini tidak
+               lagi dapat dibaca tanpa kata sandi yang tepat.

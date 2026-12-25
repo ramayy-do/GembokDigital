@@ -1,0 +1,25 @@
+# Virtual environment
+venv/
+.venv/
+env/
+
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Database lokal & environment
+data/*.db
+data/*.db-wal
+data/*.db-shm
+.env
+
+# Berkas hasil enkripsi uji coba
+*.enc
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

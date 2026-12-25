@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>GembokDigital – Kunci dan buka berkas dengan kata sandi</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;800&family=Public+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<header>
+  <a class="brand" href="#kunci"><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="5" y="14" width="22" height="14" rx="3" fill="#B7791F"/><path d="M10 14v-4a6 6 0 0 1 12 0v4" fill="none" stroke="#B7791F" stroke-width="3"/><circle cx="16" cy="21" r="2.2" fill="#14213D"/></svg>GembokDigital</a>
+  <nav aria-label="Navigasi utama">
+    <a href="#kunci" data-v="kunci">Kunci file</a>
+    <a href="#buka" data-v="buka">Buka file</a>
+    <a href="#cara" data-v="cara">Cara kerja</a>
+  </nav>
+</header>
+<main>
+  <section id="v-kunci" class="view">
+    <h1>Kunci file Anda</h1>
+    <p class="lead">Pilih berkas, buat kata sandi, lalu unduh versi terkunci (.enc). Hanya orang yang tahu kata sandi yang bisa membukanya.</p>
+    <div class="panel">
+      <label class="drop" id="drop1"><input type="file" id="f1"><strong>Pilih atau seret berkas yang ingin dikunci</strong>PDF, DOCX, TXT, gambar, atau ZIP (maks. 25 MB)</label>
+      <div class="fname" id="n1" aria-live="polite"></div>
+      <div class="field">
+        <label for="p1">Kata sandi</label>
+        <div class="row"><input type="password" id="p1" autocomplete="new-password" placeholder="Minimal 12 karakter"><button type="button" class="ghost" data-show="p1">Tampilkan</button></div>
+        <div class="meter" aria-hidden="true"><i id="m1"></i></div>
+        <p class="hint" id="h1">Gunakan minimal 12 karakter. Kata sandi yang hilang tidak bisa dipulihkan.</p>
+      </div>
+      <div class="field">
+        <label for="p1b">Ulangi kata sandi</label>
+        <input type="password" id="p1b" autocomplete="new-password" placeholder="Ketik ulang kata sandi">
+      </div>
+      <div class="actions"><button type="button" id="go1" disabled>Kunci file</button><span class="proc-status" id="s1" aria-live="polite"></span></div>
+      <div class="result" id="r1" role="status"><h3 id="r1h"></h3><p id="r1t"></p><div class="actions" id="r1a" style="display:none"><button type="button" id="dl1">Unduh berkas .enc</button></div></div>
+    </div>
+  </section>
+
+  <section id="v-buka" class="view">
+    <h1>Buka file terkunci</h1>
+    <p class="lead">Pilih berkas .enc dan masukkan kata sandi yang sama saat berkas dikunci.</p>
+    <div class="panel">
+      <label class="drop" id="drop2"><input type="file" id="f2" accept=".enc"><strong>Pilih atau seret berkas .enc</strong>Berkas hasil dari GembokDigital (maks. 25 MB)</label>
+      <div class="fname" id="n2" aria-live="polite"></div>
+      <div class="field">
+        <label for="p2">Kata sandi</label>
+        <div class="row"><input type="password" id="p2" autocomplete="current-password" placeholder="Masukkan kata sandi berkas"><button type="button" class="ghost" data-show="p2">Tampilkan</button></div>
+      </div>
+      <div class="actions"><button type="button" id="go2" disabled>Buka file</button><span class="proc-status" id="s2" aria-live="polite"></span></div>
+      <div class="result" id="r2" role="status"><h3 id="r2h"></h3><p id="r2t"></p><div class="actions" id="r2a" style="display:none"><button type="button" id="dl2">Unduh berkas asli</button></div></div>
+    </div>
+  </section>
+
+  <section id="v-cara" class="view">
+    <h1>Cara kerja</h1>
+    <p class="lead">Semua proses sederhana: kata sandi diubah menjadi kunci, lalu kunci dipakai untuk mengacak isi berkas.</p>
+    <ol class="steps">
+      <li><b>Kata sandi menjadi kunci</b>Kata sandi dicampur dengan data acak (salt 16 byte) dan diproses ulang 600.000 kali agar sulit ditebak. Algoritma: PBKDF2-HMAC-SHA256.</li>
+      <li><b>Isi berkas dan nama asli diacak</b>Berkas dienkripsi dengan AES-256-GCM. Setiap enkripsi memakai IV 12 byte baru yang berbeda.</li>
+      <li><b>Segel keaslian</b>GCM menambahkan authentication tag 16 byte dan melindungi seluruh header (AAD). Jika kata sandi salah atau isi berkas berubah, dekripsi langsung gagal.</li>
+      <li><b>Kata sandi tidak disimpan</b>Server memproses berkas di memori lalu membuangnya. Basis data SQLite hanya mencatat metadata transaksi (aksi, status, ukuran, iterasi, durasi) tanpa rahasia apa pun.</li>
+    </ol>
+    <div class="note">Nama berkas unduhan memakai format <strong>&lt;nama_asli&gt;.enc</strong> agar mudah dikenali pengguna. Di dalam berkas, nama asli ikut dienkripsi sehingga tetap kembali tepat meski nama berkas .enc diubah. Karena itu, nama berkas luar tidak tersembunyi.</div>
+
+    <div class="panel log-panel">
+      <div class="log-head">
+        <div>
+          <h2>Riwayat transaksi (SQLite)</h2>
+          <p class="hint">Metadata non-sensitif dari basis data lokal (tanpa kata sandi, kunci, atau isi berkas).</p>
+        </div>
+        <button type="button" class="ghost" id="btnRefreshLog">Muat ulang</button>
+      </div>
+      <div class="stats" id="logStats">
+        <div class="stat"><b id="stKunci">0</b><span>Kunci berhasil</span></div>
+        <div class="stat"><b id="stBuka">0</b><span>Buka berhasil</span></div>
+        <div class="stat"><b id="stGagal">0</b><span>Gagal</span></div>
+      </div>
+      <div class="table-wrap">
+        <table class="log-table">
+          <thead>
+            <tr>
+              <th>Waktu</th>
+              <th>Aksi</th>
+              <th>Status</th>
+              <th>Ukuran</th>
+              <th>Iterasi</th>
+              <th>Durasi</th>
+            </tr>
+          </thead>
+          <tbody id="logBody">
+            <tr><td colspan="6" class="empty-cell">Belum ada transaksi tercatat.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</main>
+<footer>GembokDigital · Tugas 5 Kriptografi · Universitas Dian Nuswantoro</footer>
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
