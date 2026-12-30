@@ -1,7 +1,7 @@
-"""Skrip CLI untuk menghasilkan bukti uji Tugas 5 (data sebelum, sesudah enkripsi, dan uji negatif).
+"""Skrip CLI untuk menghasilkan bukti uji data sebelum, sesudah enkripsi, dan uji negatif.
 
 Jalankan:
-    python demo_uji.py --demo
+    .venv/bin/python demo_uji.py --demo
 """
 
 from __future__ import annotations
@@ -46,7 +46,7 @@ def main() -> None:
 
     print("\n=== 2. PROSES ENKRIPSI (PBKDF2-HMAC-SHA256 + AES-256-GCM) ===")
     t0 = time.perf_counter()
-    enc_bytes, enc_name, meta = encrypt_file(raw_bytes, args.file.name, password)
+    enc_bytes, enc_name, _meta = encrypt_file(raw_bytes, args.file.name, password)
     dur_enc = int((time.perf_counter() - t0) * 1000)
     hdr = parse_enc_header(enc_bytes)
 

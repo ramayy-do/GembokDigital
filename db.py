@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List
@@ -31,9 +32,9 @@ def get_connection(db_path: Path | None = None) -> sqlite3.Connection:
 
 def init_db(db_path: Path | None = None) -> None:
     schema_sql = SCHEMA_PATH.read_text(encoding="utf-8")
-    with get_connection(db_path) as conn:
-        conn.executescript(schema_sql)
-        conn.commit()
+    with closing(get_connection(db_path)) as conn:
+        with conn:
+            conn.executescript(schema_sql)
 
 
 def catat_transaksi(
@@ -50,35 +51,35 @@ def catat_transaksi(
 ) -> int:
     """Mencatat satu transaksi ke SQLite tanpa menyimpan kata sandi, kunci, atau isi berkas."""
     waktu_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    with get_connection(db_path) as conn:
-        cur = conn.execute(
-            """
-            INSERT INTO log_transaksi (
-                waktu, jenis_aksi, status, ukuran_input_byte,
-                ukuran_output_byte, versi_format, iterasi_kdf,
-                durasi_ms, kode_error
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                waktu_utc,
-                jenis_aksi,
-                status,
-                int(ukuran_input_byte),
-                int(ukuran_output_byte) if ukuran_output_byte is not None else None,
-                int(versi_format) if versi_format is not None else None,
-                int(iterasi_kdf) if iterasi_kdf is not None else None,
-                int(durasi_ms),
-                kode_error,
-            ),
-        )
-        conn.commit()
-        return int(cur.lastrowid)
+    with closing(get_connection(db_path)) as conn:
+        with conn:
+            cur = conn.execute(
+                """
+                INSERT INTO log_transaksi (
+                    waktu, jenis_aksi, status, ukuran_input_byte,
+                    ukuran_output_byte, versi_format, iterasi_kdf,
+                    durasi_ms, kode_error
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    waktu_utc,
+                    jenis_aksi,
+                    status,
+                    int(ukuran_input_byte),
+                    int(ukuran_output_byte) if ukuran_output_byte is not None else None,
+                    int(versi_format) if versi_format is not None else None,
+                    int(iterasi_kdf) if iterasi_kdf is not None else None,
+                    int(durasi_ms),
+                    kode_error,
+                ),
+            )
+            return int(cur.lastrowid)
 
 
 def ambil_riwayat(limit: int = 20, db_path: Path | None = None) -> Dict:
     """Mengambil ringkasan statistik dan daftar log transaksi terbaru."""
     safe_limit = max(1, min(int(limit), 100))
-    with get_connection(db_path) as conn:
+    with closing(get_connection(db_path)) as conn:
         rows = conn.execute(
             """
             SELECT id, waktu, jenis_aksi, status, ukuran_input_byte,
@@ -110,3 +111,9 @@ def ambil_riwayat(limit: int = 20, db_path: Path | None = None) -> Dict:
         },
         "data": items,
     }
+
+
+def checkpoint_wal(db_path: Path | None = None) -> None:
+    """Memindahkan data WAL ke berkas .db utama (berguna sebelum audit biner)."""
+    with closing(get_connection(db_path)) as conn:
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")

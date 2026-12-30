@@ -1,4 +1,4 @@
-"""Aplikasi Web Backend Flask untuk GembokDigital (Tugas 5 Kriptografi)."""
+"""Aplikasi Web Backend Flask untuk GembokDigital (Tugas 6 Kriptografi)."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from flask import Flask, jsonify, render_template, request, send_file
 from werkzeug.exceptions import RequestEntityTooLarge
 
 from crypto_utils import (
+    MAX_ENC_SIZE,
     MAX_FILE_SIZE,
     MIN_PASSWORD_LEN,
     CryptoError,
@@ -21,8 +22,8 @@ from crypto_utils import (
 from db import ambil_riwayat, catat_transaksi, init_db
 
 app = Flask(__name__)
-# Batas sedikit di atas 25 MB untuk memberi ruang multipart overhead, header 37 byte,
-# nama berkas terenkripsi, dan authentication tag 16 byte saat dekripsi.
+# Batas 26 MB memberi ruang multipart overhead di atas berkas asli 25 MB,
+# header 37 byte, nama berkas terenkripsi, dan authentication tag 16 byte.
 app.config["MAX_CONTENT_LENGTH"] = MAX_FILE_SIZE + (1024 * 1024)
 
 init_db()
@@ -40,14 +41,15 @@ def add_security_headers(response):
 
 @app.errorhandler(RequestEntityTooLarge)
 def handle_file_too_large(_err):
-    aksi = "BUKA" if request.path == "/api/buka" else "KUNCI"
-    catat_transaksi(
-        jenis_aksi=aksi,
-        status="GAGAL",
-        ukuran_input_byte=request.content_length or 0,
-        durasi_ms=0,
-        kode_error="UKURAN_TERLALU_BESAR",
-    )
+    if request.path in ("/api/kunci", "/api/buka"):
+        aksi = "BUKA" if request.path == "/api/buka" else "KUNCI"
+        catat_transaksi(
+            jenis_aksi=aksi,
+            status="GAGAL",
+            ukuran_input_byte=request.content_length or 0,
+            durasi_ms=0,
+            kode_error="UKURAN_TERLALU_BESAR",
+        )
     return jsonify({"error": "Ukuran berkas melebihi batas maksimal 25 MB."}), 413
 
 
@@ -62,6 +64,8 @@ def api_health():
         {
             "status": "ok",
             "app": "GembokDigital",
+            "max_file_bytes": MAX_FILE_SIZE,
+            "max_enc_bytes": MAX_ENC_SIZE,
             "max_file_mb": MAX_FILE_SIZE // (1024 * 1024),
             "min_password_len": MIN_PASSWORD_LEN,
             "kdf_iterations": get_configured_iterations(),
@@ -74,7 +78,7 @@ def api_riwayat():
     raw_limit = request.args.get("limit", "15")
     try:
         limit = int(raw_limit)
-    except ValueError:
+    except (ValueError, TypeError):
         limit = 15
     return jsonify(ambil_riwayat(limit=limit))
 
@@ -96,6 +100,17 @@ def api_kunci():
             kode_error="BERKAS_KOSONG",
         )
         return jsonify({"error": "Silakan pilih berkas yang ingin dikunci."}), 400
+
+    if not password or not password.strip():
+        durasi_ms = int((time.perf_counter() - t0) * 1000)
+        catat_transaksi(
+            jenis_aksi="KUNCI",
+            status="GAGAL",
+            ukuran_input_byte=0,
+            durasi_ms=durasi_ms,
+            kode_error="VALIDASI_SANDI",
+        )
+        return jsonify({"error": "Kata sandi tidak boleh kosong atau hanya berisi spasi."}), 400
 
     if password != password_confirm:
         durasi_ms = int((time.perf_counter() - t0) * 1000)

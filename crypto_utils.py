@@ -1,4 +1,4 @@
-"""Modul kriptografi inti untuk GembokDigital.
+"""Modul kriptografi inti untuk GembokDigital (Tugas 6).
 
 Format biner berkas .enc (total header = 37 byte, dipakai sebagai AAD GCM):
   - Magic       : 4 byte  (ASCII "GDGM")
@@ -129,7 +129,7 @@ def parse_enc_header(enc_bytes: bytes) -> Dict:
         )
     if len(enc_bytes) > MAX_ENC_SIZE:
         raise CryptoValidationError(
-            "Ukuran berkas .enc melebihi batas yang didukung (25 MB).",
+            "Ukuran berkas .enc melebihi batas yang didukung (maks. ~25 MB berkas asli).",
             code="UKURAN_TERLALU_BESAR",
         )
 
@@ -176,7 +176,14 @@ def encrypt_file(
             "Ukuran berkas melebihi batas maksimal 25 MB.",
             code="UKURAN_TERLALU_BESAR",
         )
-    if not password or len(password) < MIN_PASSWORD_LEN:
+    # Perbaikan Tugas 6: tolak kata sandi kosong atau hanya berisi spasi/whitespace
+    # (frasa sandi yang mengandung spasi di antara kata tetap diizinkan)
+    if not password or not password.strip():
+        raise CryptoValidationError(
+            "Kata sandi tidak boleh kosong atau hanya berisi spasi.",
+            code="VALIDASI_SANDI",
+        )
+    if len(password) < MIN_PASSWORD_LEN:
         raise CryptoValidationError(
             f"Kata sandi minimal {MIN_PASSWORD_LEN} karakter.",
             code="VALIDASI_SANDI",
@@ -216,6 +223,8 @@ def encrypt_file(
 
 def decrypt_file(enc_bytes: bytes, password: str) -> Tuple[bytes, str, Dict]:
     """Mendekripsi berkas .enc di memori dengan verifikasi tag AES-GCM & AAD header."""
+    # Tetap cek `not password` agar kompatibel dengan berkas uji lama bila ada,
+    # sementara enkripsi baru sudah menolak kata sandi hanya spasi.
     if not password:
         raise CryptoValidationError(
             "Kata sandi wajib diisi.",

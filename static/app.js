@@ -1,6 +1,8 @@
 (function () {
   var MAX_BYTES = 25 * 1024 * 1024;
+  var MAX_ENC_BYTES = MAX_BYTES + 37 + 2 + 255 + 16;
   var MIN_PASS_LEN = 12;
+  var DEFAULT_KDF_ITER = 600000;
 
   var file1 = null;
   var file2 = null;
@@ -57,6 +59,56 @@
     return matchBasic && matchBasic[1] ? matchBasic[1] : fallback;
   }
 
+  // --- Tema terang / gelap manual (F7) ---
+  function getEffectiveTheme() {
+    var explicit = document.documentElement.getAttribute("data-theme");
+    if (explicit === "light" || explicit === "dark") return explicit;
+    return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  }
+
+  function syncThemeButton() {
+    var current = getEffectiveTheme();
+    var btn = $("themeToggle");
+    var lbl = $("themeLabel");
+    if (lbl) lbl.textContent = current === "dark" ? "Terang" : "Gelap";
+    if (btn) btn.setAttribute("aria-pressed", current === "dark" ? "true" : "false");
+  }
+
+  var themeToggle = $("themeToggle");
+  if (themeToggle) {
+    themeToggle.addEventListener("click", function () {
+      var next = getEffectiveTheme() === "dark" ? "light" : "dark";
+      document.documentElement.setAttribute("data-theme", next);
+      try {
+        localStorage.setItem("gdgm_theme", next);
+      } catch (_e) {}
+      syncThemeButton();
+    });
+  }
+  syncThemeButton();
+
+  // --- Sinkronisasi konfigurasi aktif dari /api/health ---
+  async function syncHealth() {
+    try {
+      var resp = await fetch("/api/health");
+      if (!resp.ok) return;
+      var cfg = await resp.json();
+      if (Number.isFinite(cfg.max_file_bytes)) MAX_BYTES = cfg.max_file_bytes;
+      if (Number.isFinite(cfg.max_enc_bytes)) MAX_ENC_BYTES = cfg.max_enc_bytes;
+      if (Number.isFinite(cfg.min_password_len)) MIN_PASS_LEN = cfg.min_password_len;
+      if (Number.isFinite(cfg.kdf_iterations)) {
+        DEFAULT_KDF_ITER = cfg.kdf_iterations;
+        if ($("kdfIterText")) $("kdfIterText").textContent = Number(cfg.kdf_iterations).toLocaleString("id-ID");
+      }
+      if (Number.isFinite(cfg.max_file_mb)) {
+        if ($("drop1Hint")) $("drop1Hint").textContent = "PDF, DOCX, TXT, gambar, atau ZIP (maks. " + cfg.max_file_mb + " MB)";
+        if ($("drop2Hint")) $("drop2Hint").textContent = "Berkas hasil dari GembokDigital (maks. " + cfg.max_file_mb + " MB berkas asli)";
+      }
+      check1();
+      check2();
+    } catch (_e) {}
+  }
+
   function route() {
     var h = (location.hash || "#kunci").slice(1);
     if (["kunci", "buka", "cara"].indexOf(h) < 0) h = "kunci";
@@ -81,7 +133,22 @@
     });
   });
 
+  function resetPasswordVisibility(inputId) {
+    var input = $(inputId);
+    if (input) input.type = "password";
+    var btn = document.querySelector('[data-show="' + inputId + '"]');
+    if (btn) btn.textContent = "Tampilkan";
+  }
+
+  function setHint(elId, text, isWarn) {
+    var el = $(elId);
+    if (!el) return;
+    el.textContent = text;
+    el.classList.toggle("warn", Boolean(isWarn));
+  }
+
   function scorePassword(p) {
+    if (!p || p.trim().length === 0) return 0;
     var s = 0;
     if (p.length >= 8) s++;
     if (p.length >= 12) s++;
@@ -94,29 +161,46 @@
   function check1() {
     var p = $("p1").value;
     var q = $("p1b").value;
+    var onlySpace = p.length > 0 && p.trim().length === 0;
     var s = scorePassword(p);
     var meter = $("m1");
     meter.style.width = s * 20 + "%";
     meter.style.background = s < 3 ? "var(--bad)" : s < 5 ? "var(--brass)" : "var(--ok)";
 
     var tooBig = file1 && file1.size > MAX_BYTES;
-    var ok = !busy1 && file1 !== null && !tooBig && p.length >= MIN_PASS_LEN && p === q;
+    var ok = !busy1 && file1 !== null && !tooBig && !onlySpace && p.length >= MIN_PASS_LEN && p === q;
     $("go1").disabled = !ok;
 
     if (tooBig) {
-      $("h1").textContent = "Ukuran berkas melebihi batas maksimal 25 MB.";
+      setHint("h1", "Ukuran berkas melebihi batas maksimal " + Math.round(MAX_BYTES / (1024 * 1024)) + " MB.", true);
+    } else if (onlySpace) {
+      setHint("h1", "Kata sandi tidak boleh hanya berisi spasi.", true);
     } else if (q && p !== q) {
-      $("h1").textContent = "Kedua kata sandi belum sama.";
+      setHint("h1", "Kedua kata sandi belum sama.", true);
     } else if (p.length > 0 && p.length < MIN_PASS_LEN) {
-      $("h1").textContent = "Kata sandi masih kurang dari 12 karakter (" + p.length + "/12).";
+      setHint("h1", "Kata sandi masih kurang dari " + MIN_PASS_LEN + " karakter (" + p.length + "/" + MIN_PASS_LEN + ").", false);
     } else {
-      $("h1").textContent = "Gunakan minimal 12 karakter. Kata sandi yang hilang tidak bisa dipulihkan.";
+      setHint("h1", "Gunakan minimal " + MIN_PASS_LEN + " karakter (tidak boleh hanya spasi). Kata sandi yang hilang tidak bisa dipulihkan.", false);
     }
   }
 
   function check2() {
-    var tooBig = file2 && file2.size > MAX_BYTES + 1024 * 1024;
+    var tooBig = file2 && file2.size > MAX_ENC_BYTES;
     $("go2").disabled = busy2 || !file2 || tooBig || $("p2").value.length === 0;
+
+    if (tooBig) {
+      setHint(
+        "h2",
+        "Ukuran berkas .enc (" + formatBytes(file2.size) + ") melebihi batas maksimal (" + formatBytes(MAX_ENC_BYTES) + ").",
+        true
+      );
+    } else {
+      setHint(
+        "h2",
+        "Ukuran berkas .enc dibatasi sesuai kapasitas berkas asli maksimal " + Math.round(MAX_BYTES / (1024 * 1024)) + " MB.",
+        false
+      );
+    }
   }
 
   function setResult(prefix, ok, title, text, showDownload) {
@@ -186,10 +270,33 @@
   $("p1b").addEventListener("input", check1);
   $("p2").addEventListener("input", check2);
 
-  $("go1").addEventListener("click", async function () {
-    if (!file1 || busy1) return;
+  // --- Tombol Reset / Mulai ulang ---
+  $("reset1").addEventListener("click", function () {
+    if (busy1) return;
+    $("f1").value = "";
+    $("p1").value = "";
+    $("p1b").value = "";
+    resetPasswordVisibility("p1");
+    $("s1").textContent = "";
+    setFile1(null);
+  });
+
+  $("reset2").addEventListener("click", function () {
+    if (busy2) return;
+    $("f2").value = "";
+    $("p2").value = "";
+    resetPasswordVisibility("p2");
+    $("s2").textContent = "";
+    setFile2(null);
+  });
+
+  // --- Submit form (mendukung klik tombol maupun tekan Enter) ---
+  $("form1").addEventListener("submit", async function (e) {
+    e.preventDefault();
+    if (!file1 || busy1 || $("go1").disabled) return;
     busy1 = true;
     $("go1").disabled = true;
+    $("reset1").disabled = true;
     $("go1").textContent = "Mengunci...";
     $("s1").textContent = "Menurunkan kunci PBKDF2 dan mengenkripsi berkas...";
     hideResult("r1");
@@ -216,7 +323,7 @@
       encFilename = extractFilename(resp, file1.name + ".enc");
       encBlobUrl = URL.createObjectURL(blob);
       var durasi = resp.headers.get("X-Process-Ms") || "-";
-      var iterasi = resp.headers.get("X-Kdf-Iterations") || "600000";
+      var iterasi = resp.headers.get("X-Kdf-Iterations") || String(DEFAULT_KDF_ITER);
       setResult(
         "r1",
         true,
@@ -230,6 +337,7 @@
     } finally {
       busy1 = false;
       $("go1").textContent = "Kunci file";
+      $("reset1").disabled = false;
       $("s1").textContent = "";
       check1();
     }
@@ -239,10 +347,12 @@
     if (encBlobUrl) triggerDownload(encBlobUrl, encFilename);
   });
 
-  $("go2").addEventListener("click", async function () {
-    if (!file2 || busy2) return;
+  $("form2").addEventListener("submit", async function (e) {
+    e.preventDefault();
+    if (!file2 || busy2 || $("go2").disabled) return;
     busy2 = true;
     $("go2").disabled = true;
+    $("reset2").disabled = true;
     $("go2").textContent = "Membuka...";
     $("s2").textContent = "Memverifikasi segel keaslian AES-GCM...";
     hideResult("r2");
@@ -287,6 +397,7 @@
     } finally {
       busy2 = false;
       $("go2").textContent = "Buka file";
+      $("reset2").disabled = false;
       $("s2").textContent = "";
       check2();
     }
@@ -364,9 +475,7 @@
 
         body.appendChild(tr);
       });
-    } catch (_e) {
-      // biarkan tampilan lama bila server belum merespons
-    }
+    } catch (_e) {}
   }
 
   $("btnRefreshLog").addEventListener("click", loadHistory);
@@ -374,4 +483,5 @@
   route();
   check1();
   check2();
+  syncHealth();
 })();
